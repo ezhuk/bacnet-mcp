@@ -199,10 +199,7 @@ class BACnetMCP(FastMCP):
                 Address(f"{host}:{port}"), props
             )
             return str(
-                [
-                    (*x[:-1], _plain(x[-1])) if _constructed(x[-1]) else x
-                    for x in res
-                ]
+                [(*x[:-1], _plain(x[-1])) if _constructed(x[-1]) else x for x in res]
             )
         except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(
