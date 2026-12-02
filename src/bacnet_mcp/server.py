@@ -1,5 +1,6 @@
 from typing import Any, cast
 
+from bacpypes3.apdu import ErrorRejectAbortNack
 from bacpypes3.app import Application
 from bacpypes3.argparse import SimpleArgumentParser
 from bacpypes3.json.util import sequence_to_json
@@ -133,9 +134,9 @@ class BACnetMCP(FastMCP):
                 f"{host}:{port}", f"device,{instance}", "objectList"
             )
             return [str(x) for x in list(res)]
-        except Exception as e:
+        except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(
-                f"Could not read device,{instance} objectList from {host}:{port}"
+                f"Could not read device,{instance} objectList from {host}:{port}: {e}"
             ) from e
 
     async def read_property(
@@ -155,9 +156,9 @@ class BACnetMCP(FastMCP):
                 f"{host}:{port}", f"{obj},{instance}", f"{prop}"
             )
             return str(res)
-        except Exception as e:
+        except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(
-                f"Could not read {obj},{instance} {prop} from {host}:{port}"
+                f"Could not read {obj},{instance} {prop} from {host}:{port}: {e}"
             ) from e
 
     async def read_property_multiple(
@@ -175,7 +176,7 @@ class BACnetMCP(FastMCP):
                 Address(f"{host}:{port}"), props
             )
             return str(res)
-        except Exception as e:
+        except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(
                 f"Could not read properties from {host}:{port}: {e}"
             ) from e
@@ -198,7 +199,7 @@ class BACnetMCP(FastMCP):
                 f"{host}:{port}", f"{obj}", f"{prop}", f"{data}", priority=priority
             )
             return f"Write to {obj} {prop} on {host}:{port} has succeeded"
-        except Exception as e:
+        except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(f"{e}") from e
 
     async def who_is(
@@ -216,7 +217,7 @@ class BACnetMCP(FastMCP):
                 low, high, Address(address) if address else None
             )
             return [{**sequence_to_json(x), "pduSource": str(x.pduSource)} for x in res]
-        except Exception as e:
+        except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(f"{e}") from e
 
     async def who_has(
@@ -234,7 +235,7 @@ class BACnetMCP(FastMCP):
                 low, high, cast(ObjectIdentifier, ObjectIdentifier(obj))
             )
             return [{**sequence_to_json(x), "pduSource": str(x.pduSource)} for x in res]
-        except Exception as e:
+        except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(f"{e}") from e
 
     def bacnet_help(self) -> list[Message]:
