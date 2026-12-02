@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
@@ -14,7 +16,7 @@ async def test_read_object_list(server, mcp, client):
     )
     assert len(result.content) == 1
     assert "device" in result.content[0].text
-    assert len(result.structured_content["result"]) == 4
+    assert len(result.structured_content["result"]) == 5
 
 
 @pytest.mark.asyncio
@@ -163,3 +165,72 @@ async def test_health_check(mcp):
         )
     )
     assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_priority_array_and_relinquish(server, mcp, client):
+    """A commanded value shows in priorityArray; a null write relinquishes it."""
+    device = {"host": server.host, "port": server.port}
+    await client.call_tool(
+        "write_property",
+        {
+            **device,
+            "obj": "analogValue,2",
+            "prop": "presentValue",
+            "data": "21.0",
+            "priority": 8,
+        },
+    )
+    result = await client.call_tool(
+        "read_property",
+        {**device, "obj": "analogValue", "instance": "2", "prop": "priorityArray"},
+    )
+    slots = json.loads(result.content[0].text)
+    assert len(slots) == 16
+    assert slots[7] == 21.0
+    assert all(v is None for i, v in enumerate(slots) if i != 7)
+    result = await client.call_tool(
+        "read_property",
+        {
+            **device,
+            "obj": "analogValue",
+            "instance": "2",
+            "prop": "currentCommandPriority",
+        },
+    )
+    assert result.content[0].text == "8"
+
+    await client.call_tool(
+        "write_property",
+        {
+            **device,
+            "obj": "analogValue,2",
+            "prop": "presentValue",
+            "data": "null",
+            "priority": 8,
+        },
+    )
+    result = await client.call_tool(
+        "read_property",
+        {**device, "obj": "analogValue", "instance": "2", "prop": "priorityArray"},
+    )
+    assert json.loads(result.content[0].text) == [None] * 16
+    result = await client.read_resource(
+        AnyUrl(f"udp://{server.host}:{server.port}/analogValue/2/presentValue")
+    )
+    assert result[0].text == "18.0"
+
+
+@pytest.mark.asyncio
+async def test_error_reply_keeps_server_answering(server, mcp, client):
+    """A device's error reply comes back as a tool error, and the next call still works."""
+    device = {"host": server.host, "port": server.port}
+    with pytest.raises(ToolError):
+        await client.call_tool(
+            "read_property",
+            {**device, "obj": "analogValue", "instance": "99", "prop": "presentValue"},
+        )
+    result = await client.read_resource(
+        AnyUrl(f"udp://{server.host}:{server.port}/analogValue/1/objectName")
+    )
+    assert result[0].text == "analog-value"
