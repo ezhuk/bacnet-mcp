@@ -1,11 +1,13 @@
+import json
 from typing import Any, cast
 
 from bacpypes3.apdu import ErrorRejectAbortNack
 from bacpypes3.app import Application
 from bacpypes3.argparse import SimpleArgumentParser
+from bacpypes3.constructeddata import Choice
 from bacpypes3.json.util import sequence_to_json
 from bacpypes3.pdu import Address
-from bacpypes3.primitivedata import ObjectIdentifier
+from bacpypes3.primitivedata import Null, ObjectIdentifier
 from fastmcp import Context, FastMCP
 from fastmcp.prompts import Message
 from fastmcp.resources import ResourceTemplate
@@ -15,6 +17,25 @@ from starlette.responses import JSONResponse
 
 from bacnet_mcp.settings import Settings
 from bacnet_mcp.utils import get_device
+
+
+def _constructed(value: Any) -> bool:
+    """True for a Choice (e.g. PriorityValue) or a list holding one."""
+    if isinstance(value, Choice):
+        return True
+    return isinstance(value, list) and any(_constructed(x) for x in value)
+
+
+def _plain(value: Any) -> Any:
+    """A Choice as its chosen value (None for Null), lists item by item."""
+    if isinstance(value, Choice):
+        choice = value._choice
+        return None if choice is None else _plain(getattr(value, choice))
+    if isinstance(value, Null):
+        return None
+    if isinstance(value, list):
+        return [_plain(x) for x in value]
+    return value
 
 
 @lifespan
@@ -155,6 +176,8 @@ class BACnetMCP(FastMCP):
             res = await self._app().read_property(
                 f"{host}:{port}", f"{obj},{instance}", f"{prop}"
             )
+            if _constructed(res):
+                return json.dumps(_plain(res), default=str)
             return str(res)
         except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(
@@ -175,7 +198,12 @@ class BACnetMCP(FastMCP):
             res = await self._app().read_property_multiple(
                 Address(f"{host}:{port}"), props
             )
-            return str(res)
+            return str(
+                [
+                    (*x[:-1], _plain(x[-1])) if _constructed(x[-1]) else x
+                    for x in res
+                ]
+            )
         except (Exception, ErrorRejectAbortNack) as e:
             raise RuntimeError(
                 f"Could not read properties from {host}:{port}: {e}"
@@ -192,11 +220,15 @@ class BACnetMCP(FastMCP):
         data: str = "1.0",
         priority: int | None = None,
     ) -> str:
-        """Writes a BACnet object property on a remote device."""
+        """Writes a BACnet object property on a remote device. Data "null"
+        relinquishes the command at the given priority (16 if none)."""
         try:
             host, port = get_device(self.settings, name, host, port)
+            value: Any = f"{data}"
+            if value.strip().lower() == "null":
+                value, priority = Null(()), priority or 16
             await self._app().write_property(
-                f"{host}:{port}", f"{obj}", f"{prop}", f"{data}", priority=priority
+                f"{host}:{port}", f"{obj}", f"{prop}", value, priority=priority
             )
             return f"Write to {obj} {prop} on {host}:{port} has succeeded"
         except (Exception, ErrorRejectAbortNack) as e:
