@@ -6,7 +6,7 @@ import pytest
 import pytest_asyncio
 from bacpypes3.app import Application
 from bacpypes3.argparse import SimpleArgumentParser
-from bacpypes3.local.analog import AnalogValueObject
+from bacpypes3.local.analog import AnalogValueObject, AnalogValueObjectCmd
 from bacpypes3.local.binary import BinaryValueObject
 from bacpypes3.primitivedata import ObjectIdentifier
 from fastmcp import Client
@@ -41,6 +41,15 @@ async def _server_main(config: Config) -> None:
                 presentValue=5.0,
                 statusFlags=[0, 0, 0, 0],
                 description="Analog Value",
+            )
+        )
+        app.add_object(
+            AnalogValueObjectCmd(
+                objectIdentifier=("analogValue", 2),
+                objectName="commandable-value",
+                presentValue=18.0,
+                statusFlags=[0, 0, 0, 0],
+                description="Commandable Analog Value",
             )
         )
         app.add_object(
