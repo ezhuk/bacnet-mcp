@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from bacpypes3.apdu import ErrorRejectAbortNack
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from pydantic import AnyUrl
@@ -206,7 +207,7 @@ async def test_priority_array_and_relinquish(server, mcp, client):
             **device,
             "obj": "analogValue,2",
             "prop": "presentValue",
-            "data": "null",
+            "data": None,
             "priority": 8,
         },
     )
@@ -234,3 +235,43 @@ async def test_error_reply_keeps_server_answering(server, mcp, client):
         AnyUrl(f"udp://{server.host}:{server.port}/analogValue/1/objectName")
     )
     assert result[0].text == "analog-value"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool,args",
+    [
+        ("read_object_list", {"instance": 9999}),
+        ("read_property_multiple", {"props": ["analogValue,99", ["presentValue"]]}),
+        (
+            "write_property",
+            {"obj": "analogValue,99", "prop": "presentValue", "data": "1.0"},
+        ),
+    ],
+)
+async def test_error_reply_from_each_tool(server, mcp, client, tool, args):
+    """Each tool turns a device's error reply into a tool error."""
+    with pytest.raises(ToolError):
+        await client.call_tool(tool, {"host": server.host, "port": server.port, **args})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool,args",
+    [
+        ("who_is", {"low": 0, "high": 4194303}),
+        ("who_has", {"low": 0, "high": 4194303, "obj": "analogValue,1"}),
+    ],
+)
+async def test_error_reply_from_discovery(mcp, client, monkeypatch, tool, args):
+    """Who-Is and Who-Has turn an error reply into a tool error."""
+
+    class FailingApp:
+        async def _fail(self, *a, **k):
+            raise ErrorRejectAbortNack()
+
+        who_is = who_has = _fail
+
+    monkeypatch.setattr(mcp, "app", FailingApp())
+    with pytest.raises(ToolError):
+        await client.call_tool(tool, args)

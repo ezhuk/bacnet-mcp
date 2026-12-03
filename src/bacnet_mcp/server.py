@@ -214,15 +214,16 @@ class BACnetMCP(FastMCP):
         port: int | None = None,
         obj: str = "analogValue,1",
         prop: str = "presentValue",
-        data: str = "1.0",
+        data: str | None = "1.0",
         priority: int | None = None,
     ) -> str:
-        """Writes a BACnet object property on a remote device. Data "null"
-        relinquishes the command at the given priority (16 if none)."""
+        """Writes a BACnet object property on a remote device. Data null (JSON
+        null, not the string "null") relinquishes the command at the given
+        priority (16 if none)."""
         try:
             host, port = get_device(self.settings, name, host, port)
             value: Any = f"{data}"
-            if value.strip().lower() == "null":
+            if data is None:
                 value, priority = Null(()), priority or 16
             await self._app().write_property(
                 f"{host}:{port}", f"{obj}", f"{prop}", value, priority=priority
